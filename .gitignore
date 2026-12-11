@@ -1,0 +1,17 @@
+﻿# Virtual environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+
+# Environment & local artifacts
+.env
+*.log
+
+# Windows / editor files
+Thumbs.db
+.DS_Store
+.vscode/
