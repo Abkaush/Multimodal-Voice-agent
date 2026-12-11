@@ -3,7 +3,6 @@ import base64
 import json
 import time
 import cv2
-import numpy as np
 import sounddevice as sd
 import websockets
 from websockets.exceptions import ConnectionClosed
@@ -46,6 +45,7 @@ async def camera_sender(ws, stop_flag: asyncio.Event, interval_sec: float = 0.5)
         print("[WARN] Webcam index 0 unavailable; running microphone stream only.", flush=True)
         return
 
+    sent_frames = 0
     try:
         while not stop_flag.is_set():
             ret, frame = cap.read()
@@ -55,6 +55,9 @@ async def camera_sender(ws, stop_flag: asyncio.Event, interval_sec: float = 0.5)
                 if ok:
                     b64_jpg = base64.b64encode(jpg.tobytes()).decode("ascii")
                     await ws.send(json.dumps({"type": "frame", "data": b64_jpg}))
+                    sent_frames += 1
+                    if sent_frames % 4 == 0:
+                        print(f"[CAM] Sent {sent_frames} camera frames", flush=True)
             await asyncio.sleep(interval_sec)
     finally:
         cap.release()
@@ -77,6 +80,8 @@ async def event_receiver(ws, stop_flag: asyncio.Event) -> None:
                 if not first_chunk_logged:
                     print(f"[AUDIO] First chunk ({len(msg)} bytes) received", flush=True)
                     first_chunk_logged = True
+                else:
+                    print(f"[AUDIO] Chunk #{len(recv_audio_buf) + 1} ({len(msg)} bytes) arriving...", flush=True)
                 recv_audio_buf.append(msg)
             else:
                 data = json.loads(msg)
@@ -84,10 +89,11 @@ async def event_receiver(ws, stop_flag: asyncio.Event) -> None:
                 print(f"[EVENT] {data}", flush=True)
 
                 if event == "stop_audio":
+                    elapsed_ms = (now_ms - turn_start_ms) if turn_start_ms is not None else 0.0
                     recv_audio_buf.clear()
                     first_chunk_logged = False
                     turn_start_ms = None
-                    print("[BARGE-IN] Playback buffer cleared immediately.", flush=True)
+                    print(f"[BARGE-IN] Stop signal received ({elapsed_ms:.1f} ms into stream); playback buffer cleared.", flush=True)
                 elif event == "done":
                     total_bytes = sum(len(b) for b in recv_audio_buf)
                     print(f"[TURN DONE] Total audio chunks buffered: {len(recv_audio_buf)} ({total_bytes} bytes)", flush=True)
